@@ -1,0 +1,1570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CGO Dashboard</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for Graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- SheetJS for reading Excel files -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+    <style>
+        /* Custom smooth fonts and transitions */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .drop-zone { transition: all 0.3s ease; }
+        .drop-zone.dragover { border-color: #3b82f6; background-color: #eff6ff; }
+        /* Animation for the main grid */
+        .fade-in-grid { animation: fadeIn 0.8s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .metric-card { transition: transform 0.2s, box-shadow 0.2s; cursor: pointer; }
+        .metric-card:hover { transform: translateY(-4px); box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Input Tab active state */
+        .input-tab-active { border-bottom: 2px solid #3b82f6; color: #3b82f6; font-weight: 600; }
+        .input-tab-inactive { color: #64748b; }
+        .input-tab-inactive:hover { color: #334155; }
+
+        /* Main Navigation Tab State */
+        .main-tab-active { background-color: #ebf8ff; color: #1d4ed8; border-bottom: 2px solid #2563eb; }
+        .main-tab-inactive { color: #64748b; hover:text-slate-800; }
+
+        /* Excel Preview Table Styling */
+        .excel-preview-table table { border-collapse: collapse; width: 100%; font-family: 'Segoe UI', sans-serif; font-size: 13px; }
+        /* Centered Data */
+        .excel-preview-table td, .excel-preview-table th { border: 1px solid #e2e8f0; padding: 10px 16px; text-align: center; white-space: nowrap; color: #334155; }
+        .excel-preview-table th { background-color: #f1f5f9; font-weight: 600; color: #475569; position: sticky; top: 0; z-index: 10; border-bottom: 2px solid #cbd5e1; }
+        .excel-preview-table tr:nth-child(even) { background-color: #f8fafc; }
+        .excel-preview-table tr:hover { background-color: #eff6ff; transition: background-color 0.1s; }
+
+        /* Alarm Modal Animation */
+        @keyframes pulse-red {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            50% { box-shadow: 0 0 0 20px rgba(239, 68, 68, 0); }
+        }
+        .alarm-active { animation: pulse-red 2s infinite; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex flex-col">
+
+    <!-- LOGIN OVERLAY -->
+    <div id="login-overlay" class="fixed inset-0 bg-slate-100 z-50 flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-white p-8 rounded-2xl shadow-xl max-w-sm w-full border border-slate-200">
+            <div class="text-center mb-8">
+                <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                </div>
+                <h1 class="text-2xl font-bold text-slate-800">CGO Dashboard</h1>
+                <p class="text-slate-500 text-sm mt-1">Authorized Access Only</p>
+            </div>
+            <form onsubmit="handleLogin(event)" class="space-y-5">
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Username</label>
+                    <input type="text" id="username" class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm" placeholder="Enter username" required>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Password</label>
+                    <input type="password" id="password" class="w-full px-4 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm" placeholder="Enter password" required>
+                </div>
+                <div id="login-error" class="text-red-500 text-xs hidden text-center font-medium bg-red-50 py-2 rounded">Invalid credentials. Try admin / password.</div>
+                <button type="submit" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors shadow-md hover:shadow-lg transform active:scale-95 duration-150">Sign In</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ALARM NOTIFICATION OVERLAY -->
+    <div id="alarm-overlay" class="fixed inset-0 bg-red-900/80 z-[60] flex items-center justify-center backdrop-blur-sm hidden">
+        <div class="bg-white p-10 rounded-3xl shadow-2xl max-w-lg w-full border-4 border-red-500 text-center alarm-active relative">
+            <div class="w-24 h-24 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                <svg class="w-12 h-12 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
+            </div>
+            <h2 class="text-4xl font-extrabold text-red-600 mb-2">ALARM TRIGGERED</h2>
+            <p id="alarm-purpose-display" class="text-2xl font-semibold text-slate-800 mb-8">Meeting Reminder</p>
+            <button onclick="dismissAlarm()" class="w-full py-4 bg-red-600 hover:bg-red-700 text-white font-bold text-lg rounded-xl transition-colors shadow-lg">
+                Acknowledge & Dismiss
+            </button>
+        </div>
+    </div>
+    
+    <!-- ZOOM GRAPH MODAL -->
+    <div id="zoom-modal" class="fixed inset-0 bg-black/80 z-[70] flex items-center justify-center backdrop-blur-sm hidden" onclick="closeZoomModal()">
+        <div class="bg-white p-6 rounded-2xl shadow-2xl w-11/12 h-5/6 relative flex flex-col" onclick="event.stopPropagation()">
+            <button onclick="closeZoomModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-800 transition-colors z-50">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <h2 id="zoom-title" class="text-2xl font-bold text-slate-800 mb-4 pl-2 border-l-4 border-blue-500">Graph Details</h2>
+            <div class="flex-grow relative w-full h-full">
+                <canvas id="zoom-canvas"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alarm Audio: Updated to 'Drums of Liberation' -->
+    <audio id="alarm-sound" loop preload="auto">
+        <source src="https://ia902509.us.archive.org/24/items/luffy-gear-5-drums-of-liberation-sound-effect/Luffy%20Gear%205%20-%20Drums%20of%20Liberation%20%28Sound%20Effect%29.mp3" type="audio/mpeg">
+    </audio>
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm py-4 px-6 border-b border-gray-200 sticky top-0 z-20">
+        <div class="max-w-7xl mx-auto flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-800 tracking-tight">📊 CGO Dashboard</h1>
+            </div>
+            
+            <div class="flex items-center gap-6">
+                <!-- Real-time Clock -->
+                <div class="text-right hidden md:block">
+                    <p id="clock-time" class="text-xl font-bold text-slate-700 leading-none tracking-tight"></p>
+                    <p id="clock-date" class="text-xs text-slate-500 font-medium mt-1 uppercase tracking-wide"></p>
+                </div>
+
+                <!-- Status Badge -->
+                <div id="file-badge" class="hidden flex items-center gap-2 px-3 py-1 bg-green-50 text-green-700 rounded-full text-xs font-semibold border border-green-100">
+                    <span class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                    Processing
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow p-4 md:p-6 max-w-[1600px] mx-auto w-full flex flex-col">
+        
+        <!-- Main Navigation Tabs -->
+        <div class="mb-8 border-b border-gray-200 overflow-x-auto">
+            <nav class="-mb-px flex space-x-8 min-w-max" aria-label="Tabs">
+                
+                <button onclick="switchMainTab('home')" id="nav-home" class="main-tab-active whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors">
+                    Homepage
+                </button>
+
+                <button onclick="switchMainTab('alerts')" id="nav-alerts" class="main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors">
+                    Alerts, Market Intervention, and Responding Mechanism
+                </button>
+                
+                <button onclick="switchMainTab('hvdc')" id="nav-hvdc" class="main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors">
+                    HVDC
+                </button>
+
+                <button onclick="switchMainTab('firstsheet')" id="nav-firstsheet" class="main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors">
+                    Day Spot Peak
+                </button>
+                <button onclick="switchMainTab('typhoon')" id="nav-typhoon" class="main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors">
+                    Typhoon Track
+                </button>
+                <button onclick="switchMainTab('pagasa')" id="nav-pagasa" class="main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors">
+                    PAGASA
+                </button>
+                
+                <!-- NEW TAB: ALARMS -->
+                <button onclick="switchMainTab('alarms')" id="nav-alarms" class="main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors flex items-center gap-1">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
+                    Alarms
+                </button>
+            </nav>
+        </div>
+
+        <!-- TAB CONTENT 0: HOMEPAGE (Blank) -->
+        <div id="content-area-home" class="block h-full flex flex-col justify-center">
+            <!-- Blank Area as requested -->
+            <div class="w-full h-[60vh] bg-white rounded-xl shadow-sm border border-gray-100 relative mb-6 flex items-center justify-center">
+               <p class="text-slate-300 text-lg font-light tracking-widest">WELCOME TO CGO DASHBOARD</p>
+            </div>
+
+            <!-- FOOTER ACTIONS (Homepage) -->
+            <div class="flex flex-wrap justify-center gap-4 pb-10">
+                <button onclick="switchMainTab('alerts')" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">
+                    Alerts Dashboard
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                </button>
+                <button onclick="switchMainTab('hvdc')" class="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">
+                    HVDC
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                </button>
+                <button onclick="switchMainTab('alarms')" class="px-6 py-3 bg-red-500 hover:bg-red-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">
+                    Set Alarms
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT: ALARMS -->
+        <div id="content-area-alarms" class="hidden h-full">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 max-w-4xl mx-auto">
+                <div class="flex items-center justify-between mb-8 pb-4 border-b border-gray-100">
+                    <div>
+                        <h2 class="text-2xl font-bold text-slate-800">Alarm Configuration</h2>
+                        <p class="text-sm text-slate-500 mt-1">Set up to 10 automated alerts.</p>
+                    </div>
+                    <div class="bg-red-50 text-red-600 px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2">
+                        <span class="relative flex h-3 w-3">
+                          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                          <span class="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
+                        </span>
+                        System Monitoring Active
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left text-gray-500">
+                        <thead class="text-xs text-gray-700 uppercase bg-gray-50">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 w-16">#</th>
+                                <th scope="col" class="px-6 py-3">Target Date</th>
+                                <th scope="col" class="px-6 py-3">Target Time</th>
+                                <th scope="col" class="px-6 py-3">Purpose / Message</th>
+                                <th scope="col" class="px-6 py-3 text-center">Sound</th> 
+                                <th scope="col" class="px-6 py-3 text-center">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alarms-table-body">
+                            <!-- Rows generated by JS -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="mt-8 flex justify-end gap-3">
+                    <button onclick="testAlarmSound()" class="px-6 py-3 bg-gray-600 hover:bg-gray-700 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition-all flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>
+                        Test Sound
+                    </button>
+                    
+                    <button onclick="saveAlarms()" class="px-8 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg shadow-md hover:shadow-lg transition-all flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"></path></svg>
+                        Save Configuration
+                    </button>
+                </div>
+            </div>
+
+            <!-- FOOTER ACTIONS (Alarms) -->
+            <div class="flex flex-wrap justify-center gap-4 py-10 mt-8">
+                <button onclick="switchMainTab('home')" class="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-full shadow-sm hover:shadow-md transition-all flex items-center gap-2">
+                    Homepage
+                </button>
+                <button onclick="switchMainTab('alerts')" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">
+                    Go to Alerts Dashboard
+                </button>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT 1: ALERTS (Hidden Sheets) -->
+        <div id="content-area-alerts" class="hidden">
+            <!-- Connection Panel -->
+            <div id="connection-panel-alerts" class="hidden mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-3 w-3 relative"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span></span>
+                        <span class="text-sm font-medium text-blue-800">Connected to Google Sheet</span>
+                        <!-- Added Timestamp -->
+                        <span id="timestamp-conn-alerts" class="text-xs text-blue-600/80 italic"></span> 
+                    </div>
+                    <button id="conn-refresh-alerts" onclick="refreshData('alerts')" class="flex items-center gap-1 px-3 py-1 bg-white border border-blue-200 text-blue-700 text-xs font-medium rounded hover:bg-blue-50 transition-colors shadow-sm"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>Refresh</button>
+                </div>
+                <div class="flex gap-2 w-full md:w-auto"><input type="text" id="new-link-alerts" placeholder="Paste new Google Sheet Link..." class="flex-1 md:flex-none px-3 py-1.5 text-sm border border-blue-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 md:w-64"><button onclick="connectNewLink('alerts')" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors whitespace-nowrap">Connect to new link</button></div>
+            </div>
+            
+            <div id="upload-section-alerts" class="mb-12 mt-4 transition-all duration-300">
+                <div class="max-w-xl mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="flex border-b border-slate-100"><button id="tab-upload-alerts" onclick="switchInputTab('upload', 'alerts')" class="flex-1 py-3 text-sm text-center transition-colors input-tab-active">Upload Excel File</button><button id="tab-link-alerts" onclick="switchInputTab('link', 'alerts')" class="flex-1 py-3 text-sm text-center transition-colors input-tab-inactive">Google Sheet Link</button></div>
+                    <div id="view-upload-alerts" class="p-6"><label for="file-upload-alerts" class="drop-zone group flex flex-col items-center justify-center w-full h-48 border-2 border-slate-300 border-dashed rounded-xl cursor-pointer bg-slate-50 hover:bg-blue-50 hover:border-blue-400 transition-colors"><div class="flex flex-col items-center justify-center pt-5 pb-6"><div class="p-3 bg-white text-blue-500 rounded-full mb-3 shadow-sm group-hover:scale-110 transition-transform"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg></div><p class="mb-1 text-sm text-slate-700 font-medium">Click to upload or drag & drop</p><p class="text-xs text-slate-400">Supported formats: .xlsx, .xlsm, .csv</p></div><input id="file-upload-alerts" type="file" class="hidden" accept=".xlsx, .xls, .xlsm, .csv" /></label></div>
+                    <div id="view-link-alerts" class="p-6 hidden"><div class="space-y-4"><div><label class="block text-sm font-medium text-slate-700 mb-1">Google Sheet URL</label><input type="text" id="sheet-url-alerts" placeholder="https://docs.google.com/spreadsheets/d/..." class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"></div><button onclick="loadGoogleSheet('alerts')" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg text-sm transition-colors shadow-sm flex items-center justify-center gap-2">Load Data</button></div></div>
+                </div>
+            </div>
+            
+            <div id="status-message-alerts" class="hidden max-w-xl mx-auto mb-8 p-4 rounded-md text-center shadow-sm text-sm font-medium transition-all"></div>
+
+            <!-- CHART TYPE SELECTOR FOR ALERTS -->
+            <div id="dashboard-header-alerts" class="hidden flex justify-between items-center mb-6 pb-4 border-b border-gray-200">
+                 <!-- Added Timestamp -->
+                 <div class="text-xs text-slate-500 italic mr-auto">Data as of: <span id="timestamp-file-alerts" class="font-medium text-slate-700">--</span></div>
+                 
+                 <div class="flex items-center gap-4">
+                     <label class="text-sm font-semibold text-slate-600">Chart Type:</label>
+                     <select id="chart-type-alerts" onchange="refreshData('alerts')" class="bg-white border border-slate-300 text-slate-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2 shadow-sm w-40">
+                        <option value="bar" selected>Bar Graph</option>
+                        <option value="doughnut">Doughnut Chart</option>
+                        <option value="pie">Pie Chart</option>
+                    </select>
+                </div>
+                <button onclick="resetView('alerts')" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg transition text-xs font-medium shadow-sm flex items-center gap-2 ml-4">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    Upload New File
+                </button>
+            </div>
+
+            <div id="dashboard-content-alerts" class="hidden"></div>
+            <div id="footer-actions-alerts" class="hidden flex flex-wrap justify-center gap-4 py-10">
+                <button onclick="switchMainTab('home')" class="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-full shadow-sm hover:shadow-md transition-all flex items-center gap-2">Homepage</button>
+                <button onclick="switchMainTab('hvdc')" class="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to HVDC</button>
+                <button onclick="switchMainTab('firstsheet')" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Day Spot Peak</button>
+                <button onclick="switchMainTab('typhoon')" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Typhoon Track</button>
+                <button onclick="switchMainTab('pagasa')" class="px-6 py-3 bg-cyan-600 hover:bg-cyan-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to PAGASA</button>
+                <button onclick="switchMainTab('alarms')" class="px-6 py-3 bg-red-500 hover:bg-red-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Alarms</button>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT 2: HVDC (New Blank Tab) -->
+        <div id="content-area-hvdc" class="hidden">
+             <!-- Connection Panel -->
+             <div id="connection-panel-hvdc" class="hidden mb-6 bg-orange-50 border border-orange-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-3 w-3 relative"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span></span>
+                        <span class="text-sm font-medium text-orange-800">Connected to Google Sheet</span>
+                        <!-- Added Timestamp -->
+                        <span id="timestamp-conn-hvdc" class="text-xs text-orange-600/80 italic"></span>
+                    </div>
+                    <button id="conn-refresh-hvdc" onclick="refreshData('hvdc')" class="flex items-center gap-1 px-3 py-1 bg-white border border-orange-200 text-orange-700 text-xs font-medium rounded hover:bg-orange-50 transition-colors shadow-sm" title="Refresh"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>Refresh</button>
+                </div>
+                <div class="flex gap-2 w-full md:w-auto"><input type="text" id="new-link-hvdc" placeholder="Paste new Google Sheet Link..." class="flex-1 md:flex-none px-3 py-1.5 text-sm border border-orange-300 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-500 md:w-64"><button onclick="connectNewLink('hvdc')" class="px-4 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors whitespace-nowrap">Connect to new link</button></div>
+            </div>
+            
+            <!-- Upload Section -->
+            <div id="upload-section-hvdc" class="mb-12 mt-4 transition-all duration-300">
+                <div class="max-w-xl mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="flex border-b border-slate-100"><button id="tab-upload-hvdc" onclick="switchInputTab('upload', 'hvdc')" class="flex-1 py-3 text-sm text-center transition-colors input-tab-active">Upload Excel File</button><button id="tab-link-hvdc" onclick="switchInputTab('link', 'hvdc')" class="flex-1 py-3 text-sm text-center transition-colors input-tab-inactive">Google Sheet Link</button></div>
+                    <div id="view-upload-hvdc" class="p-6"><label for="file-upload-hvdc" class="drop-zone group flex flex-col items-center justify-center w-full h-48 border-2 border-slate-300 border-dashed rounded-xl cursor-pointer bg-slate-50 hover:bg-orange-50 hover:border-orange-400 transition-colors"><div class="flex flex-col items-center justify-center pt-5 pb-6"><div class="p-3 bg-white text-orange-500 rounded-full mb-3 shadow-sm group-hover:scale-110 transition-transform"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg></div><p class="mb-1 text-sm text-slate-700 font-medium">Click to upload or drag & drop</p><p class="text-xs text-slate-400">Supported formats: .xlsx, .xlsm, .csv</p></div><input id="file-upload-hvdc" type="file" class="hidden" accept=".xlsx, .xls, .xlsm, .csv" /></label></div>
+                    <div id="view-link-hvdc" class="p-6 hidden"><div class="space-y-4"><div><label class="block text-sm font-medium text-slate-700 mb-1">Google Sheet URL</label><input type="text" id="sheet-url-hvdc" placeholder="https://docs.google.com/spreadsheets/d/..." class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-orange-500 outline-none"></div><button onclick="loadGoogleSheet('hvdc')" class="w-full py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg text-sm transition-colors shadow-sm flex items-center justify-center gap-2">Load Data</button></div></div>
+                </div>
+            </div>
+            
+            <div id="status-message-hvdc" class="hidden max-w-xl mx-auto mb-8 p-4 rounded-md text-center shadow-sm text-sm font-medium transition-all"></div>
+            
+            <div id="dashboard-header-hvdc" class="hidden flex justify-between items-center mb-6 pb-4 border-b border-gray-200">
+                <!-- Added Timestamp -->
+                <div class="text-xs text-slate-500 italic mr-auto">Data as of: <span id="timestamp-file-hvdc" class="font-medium text-slate-700">--</span></div>
+                
+                <button onclick="resetView('hvdc')" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg transition text-xs font-medium shadow-sm flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    Upload New File
+                </button>
+            </div>
+            
+            <!-- Grid (HVDC) -->
+            <div id="dashboard-content-hvdc" class="hidden"></div>
+            
+             <!-- FOOTER ACTIONS (HVDC) -->
+             <div id="footer-actions-hvdc" class="hidden flex flex-wrap justify-center gap-4 py-10">
+                <button onclick="switchMainTab('home')" class="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-full shadow-sm hover:shadow-md transition-all flex items-center gap-2">Homepage</button>
+                <button onclick="switchMainTab('alerts')" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Alerts Dashboard</button>
+                <button onclick="switchMainTab('firstsheet')" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Day Spot Peak</button>
+                <button onclick="switchMainTab('typhoon')" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Typhoon Track</button>
+                <button onclick="switchMainTab('pagasa')" class="px-6 py-3 bg-cyan-600 hover:bg-cyan-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to PAGASA</button>
+            </div>
+        </div>
+
+
+        <!-- TAB CONTENT 3: FIRST SHEET DATA (Day Spot Peak) -->
+        <div id="content-area-firstsheet" class="hidden">
+            <!-- Connection Panel -->
+            <div id="connection-panel-fs" class="hidden mb-6 bg-emerald-50 border border-emerald-200 rounded-lg p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-3 w-3 relative"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span></span>
+                        <span id="conn-text-fs" class="text-sm font-medium text-emerald-800">Connected to Google Sheet</span>
+                        <!-- Added Timestamp -->
+                        <span id="timestamp-conn-fs" class="text-xs text-emerald-600/80 italic"></span>
+                    </div>
+                    <button id="conn-refresh-fs" onclick="refreshData('fs')" class="flex items-center gap-1 px-3 py-1 bg-white border border-emerald-200 text-emerald-700 text-xs font-medium rounded hover:bg-emerald-50 transition-colors shadow-sm" title="Refresh data from Google Sheet"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>Refresh</button>
+                </div>
+                <div class="flex gap-2 w-full md:w-auto"><input type="text" id="new-link-fs" placeholder="Paste new Google Sheet Link..." class="flex-1 md:flex-none px-3 py-1.5 text-sm border border-emerald-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 w-64"><button onclick="connectNewLink('fs')" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors whitespace-nowrap">Connect to new link</button></div>
+            </div>
+            <div id="upload-section-fs" class="mb-12 mt-4 transition-all duration-300">
+                <div class="max-w-xl mx-auto bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                    <div class="flex border-b border-slate-100"><button id="tab-upload-fs" onclick="switchInputTab('upload', 'fs')" class="flex-1 py-3 text-sm text-center transition-colors input-tab-active">Upload Excel File</button><button id="tab-link-fs" onclick="switchInputTab('link', 'fs')" class="flex-1 py-3 text-sm text-center transition-colors input-tab-inactive">Google Sheet Link</button></div>
+                    <div id="view-upload-fs" class="p-6"><label for="file-upload-fs" class="drop-zone group flex flex-col items-center justify-center w-full h-48 border-2 border-slate-300 border-dashed rounded-xl cursor-pointer bg-slate-50 hover:bg-emerald-50 hover:border-emerald-400 transition-colors"><div class="flex flex-col items-center justify-center pt-5 pb-6"><div class="p-3 bg-white text-emerald-500 rounded-full mb-3 shadow-sm group-hover:scale-110 transition-transform"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg></div><p class="mb-1 text-sm text-slate-700 font-medium">Click to upload or drag & drop</p><p class="text-xs text-slate-400">Supported formats: .xlsx, .xlsm, .csv</p></div><input id="file-upload-fs" type="file" class="hidden" accept=".xlsx, .xls, .xlsm, .csv" /></label></div>
+                    <div id="view-link-fs" class="p-6 hidden"><div class="space-y-4"><div><label class="block text-sm font-medium text-slate-700 mb-1">Google Sheet URL</label><input type="text" id="sheet-url-fs" placeholder="https://docs.google.com/spreadsheets/d/..." class="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"></div><button onclick="loadGoogleSheet('fs')" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg text-sm transition-colors shadow-sm flex items-center justify-center gap-2">Load First Sheet</button></div></div>
+                </div>
+            </div>
+            <div id="status-message-fs" class="hidden max-w-xl mx-auto mb-8 p-4 rounded-md text-center shadow-sm text-sm font-medium transition-all"></div>
+            
+            <div id="dashboard-header-fs" class="hidden flex justify-between items-center mb-6 pb-4 border-b border-gray-200">
+                <!-- Added Timestamp -->
+                <div class="text-xs text-slate-500 italic mr-auto">Data as of: <span id="timestamp-file-fs" class="font-medium text-slate-700">--</span></div>
+                
+                <button onclick="resetView('fs')" class="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg transition text-xs font-medium shadow-sm flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    Upload New File
+                </button>
+            </div>
+            
+            <div id="dashboard-content-fs" class="hidden fade-in-grid"></div>
+            <div id="footer-actions-fs" class="hidden flex flex-wrap justify-center gap-4 py-10">
+                <button onclick="switchMainTab('home')" class="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-full shadow-sm hover:shadow-md transition-all flex items-center gap-2">Homepage</button>
+                <button onclick="switchMainTab('alerts')" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Alerts Dashboard</button>
+                <button onclick="switchMainTab('hvdc')" class="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to HVDC</button>
+                <button onclick="switchMainTab('typhoon')" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Typhoon Track</button>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT 4: TYPHOON TRACK -->
+        <div id="content-area-typhoon" class="hidden h-full flex flex-col">
+            <div class="w-full h-[70vh] bg-gray-100 rounded-xl overflow-hidden shadow-lg border border-gray-200 relative mb-6">
+                <div class="absolute inset-0 flex items-center justify-center bg-gray-50 -z-10"><span class="text-gray-400 text-sm animate-pulse">Loading map...</span></div>
+                <iframe id="windy-frame" width="100%" height="100%" src="https://embed.windy.com/embed2.html?lat=12.879&lon=121.774&detailLat=12.879&detailLon=121.774&width=650&height=450&zoom=5&level=surface&overlay=wind&product=ecmwf&menu=&message=&marker=&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=default&metricTemp=default&radarRange=-1" frameborder="0"></iframe>
+            </div>
+            <div class="flex flex-wrap justify-center gap-4 pb-10">
+                <button onclick="switchMainTab('home')" class="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-full shadow-sm hover:shadow-md transition-all flex items-center gap-2">Homepage</button>
+                <button onclick="switchMainTab('alerts')" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Alerts Dashboard</button>
+                <button onclick="switchMainTab('hvdc')" class="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to HVDC</button>
+                <button onclick="switchMainTab('firstsheet')" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Day Spot Peak</button>
+                <button onclick="refreshTyphoon()" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Refresh</button>
+            </div>
+        </div>
+
+        <!-- TAB CONTENT 5: PAGASA -->
+        <div id="content-area-pagasa" class="hidden h-full flex flex-col">
+            <div class="w-full h-[70vh] bg-white rounded-xl overflow-hidden shadow-lg border border-gray-200 relative mb-6">
+                <div class="absolute inset-0 flex items-center justify-center bg-gray-50 -z-10"><span class="text-gray-400 text-sm animate-pulse">Loading PAGASA website...</span></div>
+                <iframe id="pagasa-frame" width="100%" height="100%" src="https://bagong.pagasa.dost.gov.ph/" frameborder="0" sandbox="allow-same-origin allow-scripts allow-popups allow-forms"></iframe>
+            </div>
+            <div class="flex flex-wrap justify-center gap-4 pb-10">
+                <button onclick="switchMainTab('home')" class="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-full shadow-sm hover:shadow-md transition-all flex items-center gap-2">Homepage</button>
+                <button onclick="switchMainTab('alerts')" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Alerts Dashboard</button>
+                <button onclick="switchMainTab('hvdc')" class="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to HVDC</button>
+                <button onclick="switchMainTab('firstsheet')" class="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Day Spot Peak</button>
+                <button onclick="switchMainTab('typhoon')" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Go to Typhoon Track</button>
+                <button onclick="refreshPagasa()" class="px-6 py-3 bg-cyan-600 hover:bg-cyan-700 text-white font-bold rounded-full shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1 flex items-center gap-2">Refresh</button>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-gray-200 text-slate-400 py-6 mt-auto">
+        <div class="max-w-[1600px] mx-auto px-6 relative flex items-center justify-center">
+            <p class="text-xs font-medium">Auto-generated Infographic Dashboard</p>
+            <!-- UPDATED: RRF at bottom left, dark grey -->
+            <p class="absolute left-6 text-[10px] text-gray-600 font-bold select-none">RRF</p>
+        </div>
+    </footer>
+
+    <script>
+        // --- Utilities ---
+        function parseValue(val) {
+            if (typeof val === 'number') return val;
+            if (typeof val === 'string') {
+                const cleanStr = val.replace(/[,\$\s]/g, '');
+                if (cleanStr === '') return NaN;
+                const floatVal = parseFloat(cleanStr);
+                return isFinite(floatVal) ? floatVal : NaN;
+            }
+            return NaN;
+        }
+
+        // Updated Helper for Timestamp Display
+        function updateTimestampDisplay(context, timeStr, isConnected) {
+            const fileEl = document.getElementById(`timestamp-file-${context}`);
+            const connEl = document.getElementById(`timestamp-conn-${context}`);
+            
+            if (isConnected && connEl) {
+                connEl.textContent = `(Updated: ${timeStr})`;
+            } else if (fileEl) {
+                fileEl.textContent = timeStr;
+            }
+        }
+
+        function finalizeUI(context, count, typeDesc, isConnected = false) {
+            const uploadSec = document.getElementById(`upload-section-${context}`);
+            const statusDiv = document.getElementById(`status-message-${context}`);
+            const headerDiv = document.getElementById(`dashboard-header-${context}`);
+            const contentDiv = document.getElementById(`dashboard-content-${context}`);
+            const footerDiv = document.getElementById(`footer-actions-${context}`);
+            const connPanel = document.getElementById(`connection-panel-${context}`);
+
+            if (count === 0 && typeDesc !== "table data" && typeDesc !== "first sheet data") { 
+                showStatus(`⚠️ No valid ${typeDesc} found.`, "yellow", context);
+            } else {
+                uploadSec.classList.add('hidden');
+                statusDiv.classList.add('hidden');
+                
+                // Configure Connection Panel (Data Source Control)
+                connPanel.classList.remove('hidden'); // Always show container
+                
+                const statusText = document.getElementById(`conn-text-${context}`);
+                const refreshBtn = document.getElementById(`conn-refresh-${context}`);
+                
+                if (isConnected) {
+                    // Google Sheet Mode
+                    if(statusText) {
+                        statusText.textContent = "Connected to Google Sheet";
+                        // statusText.classList.replace('text-gray-600', 'text-blue-800'); // Ensure color if needed
+                    }
+                    if(refreshBtn) refreshBtn.classList.remove('hidden');
+                    
+                    // Keep headerDiv (Upload New File) visible so user can switch back
+                    headerDiv.classList.remove('hidden');
+                } else {
+                    // File Mode
+                    if(statusText) {
+                        // Adjust text color depending on context for better visibility?
+                        // The panels use different color themes. 
+                        // Blue for Alerts, Orange for HVDC, Emerald for FS.
+                        // The text class in HTML is already context specific (e.g. text-blue-800).
+                        statusText.textContent = "Loaded from Excel File";
+                    }
+                    if(refreshBtn) refreshBtn.classList.add('hidden'); // No refresh for local file
+                    
+                    headerDiv.classList.remove('hidden');
+                }
+                
+                contentDiv.classList.remove('hidden');
+                if(footerDiv) footerDiv.classList.remove('hidden'); 
+            }
+        }
+
+        function showStatus(msg, color, context) {
+            const statusMsg = document.getElementById(`status-message-${context}`);
+            statusMsg.textContent = msg;
+            statusMsg.className = `max-w-xl mx-auto mb-8 p-4 rounded-md text-center shadow-sm text-sm font-medium transition-all`; 
+            if (color === 'red') statusMsg.classList.add('bg-red-50', 'text-red-700', 'border', 'border-red-100');
+            else if (color === 'blue') statusMsg.classList.add('bg-blue-50', 'text-blue-700', 'border', 'border-blue-100');
+            else if (color === 'yellow') statusMsg.classList.add('bg-yellow-50', 'text-yellow-700', 'border', 'border-yellow-100');
+            statusMsg.classList.remove('hidden');
+        }
+
+        // --- Clock Logic ---
+        function updateClock() {
+            const now = new Date();
+            const optionsTime = { timeZone: 'Asia/Manila', hour12: true, hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            const optionsDate = { timeZone: 'Asia/Manila', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+            
+            const timeEl = document.getElementById('clock-time');
+            const dateEl = document.getElementById('clock-date');
+            
+            if (timeEl && dateEl) {
+                timeEl.textContent = now.toLocaleTimeString('en-US', optionsTime);
+                dateEl.textContent = now.toLocaleDateString('en-US', optionsDate);
+            }
+            checkAlarms(now); // Check alarms on every clock tick
+        }
+        
+        // --- Alarm Logic ---
+        function initAlarms() {
+            const tbody = document.getElementById('alarms-table-body');
+            tbody.innerHTML = '';
+            
+            // Load saved alarms or init empty
+            const saved = localStorage.getItem('cgo_alarms');
+            let alarms = saved ? JSON.parse(saved) : [];
+            
+            // Ensure 10 rows
+            if (alarms.length < 10) {
+                for (let i = alarms.length; i < 10; i++) {
+                    // Added sound: true to default
+                    alarms.push({ date: '', time: '', purpose: '', sound: true, active: true });
+                }
+            }
+            
+            alarms.forEach((alarm, index) => {
+                const tr = document.createElement('tr');
+                tr.className = "bg-white border-b hover:bg-gray-50";
+                tr.innerHTML = `
+                    <td class="px-6 py-4 font-medium text-gray-900 whitespace-nowrap">${index + 1}</td>
+                    <td class="px-6 py-4"><input type="date" value="${alarm.date}" id="alarm-date-${index}" class="border border-gray-300 rounded px-2 py-1 text-sm w-full focus:ring-red-500 focus:border-red-500"></td>
+                    <td class="px-6 py-4"><input type="time" value="${alarm.time}" id="alarm-time-${index}" class="border border-gray-300 rounded px-2 py-1 text-sm w-full focus:ring-red-500 focus:border-red-500"></td>
+                    <td class="px-6 py-4"><input type="text" value="${alarm.purpose}" id="alarm-purpose-${index}" placeholder="Enter alert description..." class="border border-gray-300 rounded px-2 py-1 text-sm w-full focus:ring-red-500 focus:border-red-500"></td>
+                    <td class="px-6 py-4 text-center">
+                         <label class="inline-flex items-center cursor-pointer">
+                          <input type="checkbox" id="alarm-sound-${index}" class="sr-only peer" ${alarm.sound !== false ? 'checked' : ''}>
+                          <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
+                    </td>
+                    <td class="px-6 py-4 text-center">
+                         <label class="inline-flex items-center cursor-pointer">
+                          <input type="checkbox" id="alarm-active-${index}" class="sr-only peer" ${alarm.active !== false ? 'checked' : ''}>
+                          <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-red-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-red-600"></div>
+                        </label>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function saveAlarms() {
+            const alarms = [];
+            for (let i = 0; i < 10; i++) {
+                const date = document.getElementById(`alarm-date-${i}`).value;
+                const time = document.getElementById(`alarm-time-${i}`).value;
+                const purpose = document.getElementById(`alarm-purpose-${i}`).value;
+                const sound = document.getElementById(`alarm-sound-${i}`).checked;
+                const active = document.getElementById(`alarm-active-${i}`).checked;
+                alarms.push({ date, time, purpose, sound, active });
+            }
+            localStorage.setItem('cgo_alarms', JSON.stringify(alarms));
+            alert("Alarms saved successfully!");
+        }
+
+        function testAlarmSound() {
+             const audio = document.getElementById('alarm-sound');
+             audio.currentTime = 0;
+             audio.volume = 1.0;
+             audio.play().catch(e => alert("Audio failed to play. Please enable audio permissions for this page."));
+        }
+
+        // Variable to prevent re-triggering the same alarm within the same minute
+        let lastTriggeredTime = "";
+
+        function checkAlarms(now) {
+            const currentIsoDate = now.toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
+            // Get HH:MM in 24h format padding with 0
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const currentTime = `${hours}:${minutes}`;
+            
+            // Avoid multiple triggers in the same minute
+            const currentTriggerKey = `${currentIsoDate} ${currentTime}`;
+            if (lastTriggeredTime === currentTriggerKey) return;
+
+            const saved = localStorage.getItem('cgo_alarms');
+            if (!saved) return;
+            
+            const alarms = JSON.parse(saved);
+            
+            for (const alarm of alarms) {
+                if (alarm.active && alarm.date === currentIsoDate && alarm.time === currentTime) {
+                    triggerAlarm(alarm.purpose || "Scheduled Alert", alarm.sound !== false);
+                    lastTriggeredTime = currentTriggerKey;
+                    break; // Trigger only one at a time to avoid chaos
+                }
+            }
+        }
+
+        function triggerAlarm(purpose, playSound) {
+            const overlay = document.getElementById('alarm-overlay');
+            const purposeText = document.getElementById('alarm-purpose-display');
+            const audio = document.getElementById('alarm-sound');
+            
+            purposeText.textContent = purpose;
+            overlay.classList.remove('hidden');
+            
+            // Play sound - user interaction (login) likely occurred, so play should work
+            if (playSound) {
+                audio.currentTime = 0;
+                audio.volume = 1.0;
+                audio.play().catch(e => console.log("Audio play failed (browser policy):", e));
+            }
+        }
+
+        function dismissAlarm() {
+            const overlay = document.getElementById('alarm-overlay');
+            const audio = document.getElementById('alarm-sound');
+            
+            overlay.classList.add('hidden');
+            audio.pause();
+            audio.currentTime = 0;
+        }
+
+        setInterval(updateClock, 1000);
+        updateClock(); // Init
+
+        // --- Login Logic ---
+        function handleLogin(e) {
+            e.preventDefault();
+            const user = document.getElementById('username').value;
+            const pass = document.getElementById('password').value;
+            const errorMsg = document.getElementById('login-error');
+            const overlay = document.getElementById('login-overlay');
+
+            // Default Credentials
+            if (user === 'admin' && pass === 'password') {
+                
+                // --- FIX: Prime Audio to bypass Autoplay restrictions ---
+                const audio = document.getElementById('alarm-sound');
+                // Attempt to play and immediately pause to "unlock" audio capability
+                // Using .play() inside a user click event (login) is crucial.
+                audio.volume = 0.01; // Tiny volume to unlock
+                audio.play().then(() => {
+                    setTimeout(() => {
+                        audio.pause();
+                        audio.currentTime = 0;
+                        audio.volume = 1; // Restore volume
+                    }, 100);
+                }).catch(e => console.warn("Audio autoplay permission not granted yet.", e));
+                // --------------------------------------------------------
+
+                overlay.style.opacity = '0';
+                setTimeout(() => {
+                    overlay.classList.add('hidden');
+                    // Check for auto-connection after login
+                    initAutoLoad();
+                }, 300); 
+            } else {
+                errorMsg.classList.remove('hidden');
+            }
+        }
+
+        // --- Configuration ---
+        const CUSTOM_TITLES_ALERTS = [
+            "Alert Notices", 
+            "Regional Market Intervention", 
+            "SO vs MO Market Intervention",
+            "RRM vs NRM count",
+            "Regional Responding Mechanism Details",
+            "National Responding Mechanism Details"
+        ];
+        
+        let globalGraphCounter = 0; 
+        let globalAlertsChartType = 'bar'; // Default chart type for Alerts tab
+
+        // --- Init Listeners for Both Tabs ---
+        function initEventListeners() {
+            // Alerts Tab Listeners
+            const fileInputAlerts = document.getElementById('file-upload-alerts');
+            fileInputAlerts.addEventListener('change', (e) => handleFiles(e.target.files, 'alerts'));
+            setupDragDrop('file-upload-alerts', 'alerts');
+
+            // HVDC Tab Listeners
+            const fileInputHvdc = document.getElementById('file-upload-hvdc');
+            fileInputHvdc.addEventListener('change', (e) => handleFiles(e.target.files, 'hvdc'));
+            setupDragDrop('file-upload-hvdc', 'hvdc');
+
+            // First Sheet Tab Listeners
+            const fileInputFS = document.getElementById('file-upload-fs');
+            fileInputFS.addEventListener('change', (e) => handleFiles(e.target.files, 'fs'));
+            setupDragDrop('file-upload-fs', 'fs');
+            
+            // Init Alarms table
+            initAlarms();
+            
+            // Chart Type Selector
+            const chartSelect = document.getElementById('chart-type-alerts');
+            if(chartSelect) {
+                chartSelect.addEventListener('change', (e) => {
+                    globalAlertsChartType = e.target.value;
+                    refreshData('alerts'); // Re-render with new type
+                });
+            }
+        }
+
+        function initAutoLoad() {
+            // Check LocalStorage for saved links
+            const savedAlertsUrl = localStorage.getItem('cgo_link_alerts');
+            if (savedAlertsUrl) {
+                loadGoogleSheet('alerts', savedAlertsUrl);
+            }
+
+            const savedFSUrl = localStorage.getItem('cgo_link_fs');
+            if (savedFSUrl) {
+                loadGoogleSheet('fs', savedFSUrl);
+            }
+
+            // LOAD FROM LOCAL STORAGE (Persistent Data)
+            try {
+                // Alerts
+                const storedAlerts = localStorage.getItem('cgo_data_alerts');
+                if (storedAlerts) {
+                    const data = JSON.parse(storedAlerts);
+                    renderDataAlerts(data);
+                    
+                    const storedTime = localStorage.getItem('cgo_time_alerts') || "Unknown";
+                    const isConn = !!localStorage.getItem('cgo_link_alerts');
+                    if (isConn) showConnectedState('alerts');
+                    updateTimestampDisplay('alerts', storedTime, isConn);
+                }
+
+                // HVDC
+                const storedHvdc = localStorage.getItem('cgo_data_hvdc');
+                if (storedHvdc) {
+                    const data = JSON.parse(storedHvdc);
+                    renderDataHvdc(data);
+                    
+                    const storedTime = localStorage.getItem('cgo_time_hvdc') || "Unknown";
+                    const isConn = !!localStorage.getItem('cgo_link_hvdc');
+                    if (isConn) showConnectedState('hvdc');
+                    updateTimestampDisplay('hvdc', storedTime, isConn);
+                }
+
+                // FS
+                const storedFS = localStorage.getItem('cgo_data_fs');
+                if (storedFS) {
+                    const data = JSON.parse(storedFS);
+                    renderDataFS(data);
+                    
+                    const storedTime = localStorage.getItem('cgo_time_fs') || "Unknown";
+                    const isConn = !!localStorage.getItem('cgo_link_fs');
+                    if (isConn) showConnectedState('fs');
+                    updateTimestampDisplay('fs', storedTime, isConn);
+                }
+            } catch (e) {
+                console.error("Error loading cached data", e);
+            }
+        }
+
+        function showConnectedState(context) {
+            const uploadSec = document.getElementById(`upload-section-${context}`);
+            const statusDiv = document.getElementById(`status-message-${context}`);
+            const headerDiv = document.getElementById(`dashboard-header-${context}`);
+            const connPanel = document.getElementById(`connection-panel-${context}`);
+            
+            uploadSec.classList.add('hidden');
+            statusDiv.classList.add('hidden');
+            // If connected via link, we want to show connection panel.
+            // And potentially hide 'Upload New File' or keep it.
+            // The user wants an input box even if displayed.
+            connPanel.classList.remove('hidden');
+            
+            // We want headerDiv visible for 'Upload New File' in file mode, 
+            // but in link mode connPanel handles switching.
+            // Let's ensure headerDiv is visible too if needed, or rely on connPanel.
+            headerDiv.classList.remove('hidden'); 
+        }
+
+        function setupDragDrop(inputId, context) {
+            const dropZone = document.querySelector(`label[for="${inputId}"]`);
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                dropZone.addEventListener(eventName, (e) => {
+                    e.preventDefault(); e.stopPropagation();
+                }, false);
+            });
+            ['dragenter', 'dragover'].forEach(name => dropZone.addEventListener(name, () => dropZone.classList.add('dragover'), false));
+            ['dragleave', 'drop'].forEach(name => dropZone.addEventListener(name, () => dropZone.classList.remove('dragover'), false));
+            dropZone.addEventListener('drop', (e) => handleFiles(e.dataTransfer.files, context), false);
+        }
+
+        // --- Main Tab Switching ---
+        function switchMainTab(tab) {
+            const contentHome = document.getElementById('content-area-home');
+            const contentAlerts = document.getElementById('content-area-alerts');
+            const contentHvdc = document.getElementById('content-area-hvdc');
+            const contentFS = document.getElementById('content-area-firstsheet');
+            const contentTyphoon = document.getElementById('content-area-typhoon');
+            const contentPagasa = document.getElementById('content-area-pagasa');
+            const contentAlarms = document.getElementById('content-area-alarms');
+            
+            const navHome = document.getElementById('nav-home');
+            const navAlerts = document.getElementById('nav-alerts');
+            const navHvdc = document.getElementById('nav-hvdc');
+            const navFS = document.getElementById('nav-firstsheet');
+            const navTyphoon = document.getElementById('nav-typhoon');
+            const navPagasa = document.getElementById('nav-pagasa');
+            const navAlarms = document.getElementById('nav-alarms');
+
+            // Reset all to hidden/inactive first
+            [contentHome, contentAlerts, contentHvdc, contentFS, contentTyphoon, contentPagasa, contentAlarms].forEach(el => el.classList.add('hidden'));
+            [navHome, navAlerts, navHvdc, navFS, navTyphoon, navPagasa, navAlarms].forEach(el => el.className = "main-tab-inactive border-transparent whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-1");
+
+            // Activate specific tab
+            const activeClass = "main-tab-active whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm transition-colors cursor-pointer flex items-center gap-1";
+
+            if (tab === 'home') {
+                contentHome.classList.remove('hidden');
+                navHome.className = activeClass;
+            } else if (tab === 'alerts') {
+                contentAlerts.classList.remove('hidden');
+                navAlerts.className = activeClass;
+            } else if (tab === 'hvdc') {
+                contentHvdc.classList.remove('hidden');
+                navHvdc.className = activeClass;
+            } else if (tab === 'firstsheet') {
+                contentFS.classList.remove('hidden');
+                navFS.className = activeClass;
+            } else if (tab === 'typhoon') {
+                contentTyphoon.classList.remove('hidden');
+                navTyphoon.className = activeClass;
+            } else if (tab === 'pagasa') {
+                contentPagasa.classList.remove('hidden');
+                navPagasa.className = activeClass;
+            } else if (tab === 'alarms') {
+                contentAlarms.classList.remove('hidden');
+                navAlarms.className = activeClass;
+            }
+        }
+
+        // --- Input Method Tabs (Upload vs Link) ---
+        function switchInputTab(method, context) {
+            const viewUpload = document.getElementById(`view-upload-${context}`);
+            const viewLink = document.getElementById(`view-link-${context}`);
+            const tabUpload = document.getElementById(`tab-upload-${context}`);
+            const tabLink = document.getElementById(`tab-link-${context}`);
+
+            if (method === 'upload') {
+                viewUpload.classList.remove('hidden');
+                viewLink.classList.add('hidden');
+                tabUpload.className = 'flex-1 py-3 text-sm text-center transition-colors input-tab-active';
+                tabLink.className = 'flex-1 py-3 text-sm text-center transition-colors input-tab-inactive';
+            } else {
+                viewUpload.classList.add('hidden');
+                viewLink.classList.remove('hidden');
+                tabUpload.className = 'flex-1 py-3 text-sm text-center transition-colors input-tab-inactive';
+                tabLink.className = 'flex-1 py-3 text-sm text-center transition-colors input-tab-active';
+            }
+        }
+
+        // --- Function to Return to "Homepage" (Upload Screen) ---
+        function resetView(context) {
+            // Clear Storage for this context
+            localStorage.removeItem(`cgo_data_${context}`);
+            localStorage.removeItem(`cgo_link_${context}`);
+            localStorage.removeItem(`cgo_time_${context}`); // Remove time
+
+            const uploadSec = document.getElementById(`upload-section-${context}`);
+            const statusDiv = document.getElementById(`status-message-${context}`);
+            const headerDiv = document.getElementById(`dashboard-header-${context}`);
+            const contentDiv = document.getElementById(`dashboard-content-${context}`);
+            const footerDiv = document.getElementById(`footer-actions-${context}`);
+            const connPanel = document.getElementById(`connection-panel-${context}`);
+
+            // Hide Results
+            headerDiv.classList.add('hidden');
+            contentDiv.classList.add('hidden');
+            footerDiv.classList.add('hidden');
+            connPanel.classList.add('hidden');
+            
+            // Clear Content
+            contentDiv.innerHTML = '';
+            
+            // Show Input
+            uploadSec.classList.remove('hidden');
+            
+            // Clear Status
+            statusDiv.classList.add('hidden');
+            statusDiv.textContent = '';
+            
+            // Reset specific logic
+            if (context === 'alerts') {
+                globalGraphCounter = 0;
+            }
+        }
+
+        function refreshTyphoon() {
+            const frame = document.getElementById('windy-frame');
+            // Reload iframe by resetting src
+            frame.src = frame.src;
+        }
+
+        function refreshPagasa() {
+            const frame = document.getElementById('pagasa-frame');
+            frame.src = frame.src;
+        }
+
+        // --- File Handling ---
+        function handleFiles(files, context) {
+            if (files.length > 0) processExcelFile(files[0], context);
+        }
+
+        function processExcelFile(file, context) {
+            showStatus("Reading file...", "blue", context);
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    processWorkbook(workbook, context);
+                } catch (err) {
+                    console.error(err);
+                    showStatus("❌ Critical Error: Could not parse Excel file.", "red", context);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        async function loadGoogleSheet(context, urlOverride = null) {
+            let url = urlOverride;
+            if (!url) {
+                const inputId = `sheet-url-${context}`;
+                // Fallback to new-link if sheet-url is hidden/not used? 
+                // Actually sheet-url is in the initial view. 
+                // new-link is in the connection panel.
+                // Let's check both or pass specifically.
+                // The callers pass context. 
+                // If called from connection panel, we should grab from new-link.
+                // If called from upload section, grab from sheet-url.
+                // But loadGoogleSheet is generic. Let's try to find which one has value.
+                
+                const initialInput = document.getElementById(`sheet-url-${context}`);
+                const panelInput = document.getElementById(`new-link-${context}`);
+                
+                if (panelInput && panelInput.offsetParent !== null && panelInput.value.trim()) {
+                     url = panelInput.value.trim();
+                } else if (initialInput && initialInput.value.trim()) {
+                     url = initialInput.value.trim();
+                }
+            }
+            
+            if (!url) { showStatus("Please enter a URL.", "yellow", context); return; }
+
+            const match = url.match(/\/d\/(.*?)(\/|$)/);
+            if (!match || !match[1]) { showStatus("Invalid Google Sheet URL.", "red", context); return; }
+            const sheetId = match[1];
+            const exportUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=xlsx`;
+
+            showStatus("Fetching Sheet...", "blue", context);
+
+            try {
+                const response = await fetch(exportUrl);
+                if (!response.ok) throw new Error("Failed to fetch.");
+                const arrayBuffer = await response.arrayBuffer();
+                const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+                
+                // SAVE LINK ON SUCCESS
+                localStorage.setItem(`cgo_link_${context}`, url);
+
+                processWorkbook(workbook, context, true); // true = via link
+                
+            } catch (err) {
+                console.error(err);
+                showStatus("❌ Failed. Ensure sheet is Public (Anyone with link).", "red", context);
+            }
+        }
+
+        function connectNewLink(context) {
+            // This is called from the connection panel button
+            const inputId = `new-link-${context}`;
+            const url = document.getElementById(inputId).value.trim();
+            if(url) {
+                loadGoogleSheet(context, url);
+            }
+        }
+
+        function refreshData(context) {
+            // For Alerts, if just changing chart type with existing data, reload render
+            if (context === 'alerts') {
+                const storedData = localStorage.getItem('cgo_data_alerts');
+                if (storedData) {
+                    // Just re-render
+                    renderDataAlerts(JSON.parse(storedData), !!localStorage.getItem('cgo_link_alerts'));
+                    // Also check if we need to fetch fresh data if connected
+                    if(localStorage.getItem('cgo_link_alerts')){
+                        // Proceed to fetch fresh
+                    } else {
+                        return; // Done
+                    }
+                }
+            }
+
+            const savedUrl = localStorage.getItem(`cgo_link_${context}`);
+            if (savedUrl) {
+                showStatus("Refreshing data...", "blue", context);
+                loadGoogleSheet(context, savedUrl);
+            } else {
+                // If local file, we can't "refresh" without re-upload. 
+                // But for Alerts, this might be triggered by chart type change.
+                if (context !== 'alerts') {
+                     showStatus("No linked Google Sheet found.", "yellow", context);
+                }
+            }
+        }
+
+        // --- Core Processing Dispatcher ---
+        function processWorkbook(workbook, context, isConnected = false) {
+            // EXTRACT DATA BASED ON CONTEXT
+            let extractedData = null;
+
+            if (context === 'alerts' || context === 'hvdc') {
+                // Alerts & HVDC: Extract Graphs from Visible/Hidden sheets logic
+                
+                extractedData = [];
+                workbook.SheetNames.forEach((sheetName, sheetIndex) => {
+                    let isHidden = false;
+                    if (workbook.Workbook && workbook.Workbook.Sheets && workbook.Workbook.Sheets[sheetIndex]) {
+                        const hiddenState = workbook.Workbook.Sheets[sheetIndex].Hidden;
+                        if (hiddenState === 1 || hiddenState === 2) isHidden = true;
+                    }
+
+                    // Alerts = Hidden Only. HVDC = Visible Only.
+                    let shouldProcess = false;
+                    if (context === 'alerts' && isHidden) shouldProcess = true;
+                    if (context === 'hvdc' && !isHidden) shouldProcess = true;
+
+                    if (shouldProcess) {
+                        const worksheet = workbook.Sheets[sheetName];
+                        const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                        
+                        // Clean
+                        const nonEmptyRows = jsonData.filter(row => row && row.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== ""));
+                        if (nonEmptyRows.length > 0) {
+                            extractedData.push({ name: sheetName, data: nonEmptyRows });
+                        }
+                    }
+                });
+            } else if (context === 'fs') {
+                 // FS: Table Logic
+                let firstSheetName = null;
+                // Find first visible
+                 for (let i = 0; i < workbook.SheetNames.length; i++) {
+                    let isHidden = false;
+                    if (workbook.Workbook && workbook.Workbook.Sheets && workbook.Workbook.Sheets[i]) {
+                        const hiddenState = workbook.Workbook.Sheets[i].Hidden;
+                        if (hiddenState === 1 || hiddenState === 2) isHidden = true;
+                    }
+                    if (!isHidden) {
+                        firstSheetName = workbook.SheetNames[i];
+                        break;
+                    }
+                }
+                if (!firstSheetName && workbook.SheetNames.length > 0) firstSheetName = workbook.SheetNames[0];
+
+                if (firstSheetName) {
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false, defval: "" });
+                    
+                    // Clean
+                    const nonEmptyRows = rawData.filter(row => row && row.some(cell => cell !== null && cell !== undefined && String(cell).trim() !== ""));
+                    if (nonEmptyRows.length > 0) {
+                         extractedData = { name: firstSheetName, data: nonEmptyRows }; // Single object for FS
+                    }
+                }
+            }
+
+            // SAVE TO CACHE
+            if (extractedData) {
+                // Capture Timestamp
+                const now = new Date();
+                const timeStr = now.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) + ' ' + now.toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit'});
+                
+                localStorage.setItem(`cgo_data_${context}`, JSON.stringify(extractedData));
+                localStorage.setItem(`cgo_time_${context}`, timeStr); // Save time
+                
+                // RENDER
+                if (context === 'alerts') renderDataAlerts(extractedData, isConnected);
+                else if (context === 'hvdc') renderDataHvdc(extractedData, isConnected);
+                else if (context === 'fs') renderDataFS(extractedData, isConnected);
+                
+                // Update timestamp display immediately
+                updateTimestampDisplay(context, timeStr, isConnected);
+            } else {
+                 showStatus(`⚠️ No valid data found for ${context}.`, "yellow", context);
+            }
+        }
+
+        // --- RENDER FUNCTIONS (Decoupled from parsing) ---
+        
+        function renderDataAlerts(sheetList, isConnected = false) {
+            const container = document.getElementById('dashboard-content-alerts');
+            container.innerHTML = '';
+            const mainGrid = document.createElement('div');
+            mainGrid.className = "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 fade-in-grid";
+            container.appendChild(mainGrid);
+
+            globalGraphCounter = 0;
+            let graphsFound = 0;
+
+            sheetList.forEach(sheet => {
+                appendGraphsToGrid(sheet.name, sheet.data, mainGrid, 'alerts');
+                graphsFound++;
+            });
+
+            finalizeUI('alerts', graphsFound, "hidden sheets", isConnected);
+        }
+
+        function renderDataHvdc(sheetList, isConnected = false) {
+            const container = document.getElementById('dashboard-content-hvdc');
+            container.innerHTML = '';
+            const mainGrid = document.createElement('div');
+            mainGrid.className = "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 fade-in-grid";
+            container.appendChild(mainGrid);
+
+            // globalGraphCounter = 0; // Don't use global counter for HVDC titles, use sheet name
+            let graphsFound = 0;
+
+            sheetList.forEach(sheet => {
+                appendGraphsToGrid(sheet.name, sheet.data, mainGrid, 'hvdc');
+                graphsFound++;
+            });
+            
+            finalizeUI('hvdc', graphsFound, "visible sheets", isConnected);
+        }
+
+        function renderDataFS(sheetObj, isConnected = false) {
+             const container = document.getElementById('dashboard-content-fs');
+             container.innerHTML = '';
+             
+             if (!sheetObj || !sheetObj.data || sheetObj.data.length === 0) {
+                 finalizeUI('fs', 0, "table data", isConnected);
+                 return;
+             }
+
+             const rows = sheetObj.data;
+             const sheetName = sheetObj.name;
+
+             // Identify active cols
+             const maxColIndex = rows.reduce((max, row) => Math.max(max, row.length), 0);
+             const activeColIndices = [];
+             for (let c = 0; c < maxColIndex; c++) {
+                let colHasData = false;
+                for (let r = 0; r < rows.length; r++) {
+                    const cell = rows[r][c];
+                    if (cell !== null && cell !== undefined && String(cell).trim() !== "") {
+                        colHasData = true;
+                        break;
+                    }
+                }
+                if (colHasData) activeColIndices.push(c);
+             }
+
+             let tableHtml = '<table><thead><tr>';
+             rows.forEach((row, rowIndex) => {
+                tableHtml += '<tr>';
+                activeColIndices.forEach(colIndex => {
+                    const cellVal = row[colIndex];
+                    const displayVal = (cellVal === null || cellVal === undefined) ? '' : cellVal;
+                    const tag = (rowIndex === 0) ? 'th' : 'td';
+                    tableHtml += `<${tag}>${displayVal}</${tag}>`;
+                });
+                tableHtml += '</tr>';
+             });
+             tableHtml += '</table>';
+
+             const wrapper = document.createElement('div');
+             wrapper.className = "excel-preview-table overflow-auto max-h-[700px] bg-white rounded-xl shadow-lg border border-slate-200 custom-scrollbar fade-in-grid";
+             
+             const headerHtml = `
+                <div class="sticky top-0 z-20 bg-white border-b border-slate-200 px-6 py-4 flex items-center gap-3">
+                    <span class="w-8 h-8 flex items-center justify-center bg-emerald-100 text-emerald-600 rounded-lg">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                    </span>
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800">${sheetName}</h2>
+                        <p class="text-xs text-slate-500">Worksheet Preview</p>
+                    </div>
+                </div>
+            `;
+            
+            const tableContainer = document.createElement('div');
+            tableContainer.innerHTML = tableHtml;
+            wrapper.innerHTML = headerHtml;
+            wrapper.appendChild(tableContainer);
+            container.appendChild(wrapper);
+
+            finalizeUI('fs', 1, "table", isConnected);
+        }
+
+        // --- Shared Graph Logic ---
+        function appendGraphsToGrid(sheetName, data, gridContainer, context) {
+            if (!data || data.length === 0) return;
+
+            const columnCount = data[0].length;
+            const headers = Array.from({ length: columnCount }, (_, i) => `Column ${i + 1}`);
+            const rows = data;
+            const labels = rows.map(row => row[0]);
+
+            for (let colIndex = 1; colIndex < headers.length; colIndex++) {
+                const columnData = rows.map(row => row[colIndex]);
+                const isNumeric = columnData.some(val => !isNaN(parseValue(val)));
+
+                if (isNumeric) {
+                    let displayTitle = sheetName;
+                    
+                    if (context === 'alerts') {
+                        if (globalGraphCounter < CUSTOM_TITLES_ALERTS.length) {
+                            displayTitle = CUSTOM_TITLES_ALERTS[globalGraphCounter];
+                        }
+                        globalGraphCounter++;
+                    } else if (context === 'hvdc') {
+                        // Use Sheet Name + Col Index if multiple numeric cols, or just Sheet Name
+                        // displayTitle = `${sheetName}`; 
+                        // If multiple columns in one sheet, append index
+                         if (headers.length > 2) displayTitle = `${sheetName} (Data ${colIndex})`;
+                    }
+                    
+                    // Determine chart type
+                    let type = 'bar';
+                    if (context === 'alerts') {
+                        type = globalAlertsChartType;
+                    }
+
+                    const card = createInfographicCard(displayTitle, labels, columnData, type);
+                    gridContainer.appendChild(card);
+                }
+            }
+        }
+
+        // --- NEW: Color Mapping Function ---
+        function getColorForLabel(label) {
+            const l = label.toLowerCase();
+            // 1. Red Alert -> Red
+            if (l.includes('red alert')) return '#EF4444'; // red-500
+            
+            // 2. Yellow Alert -> Yellow
+            if (l.includes('yellow alert')) return '#EAB308'; // yellow-500
+            
+            // 3. Blue Alert -> Blue
+            if (l.includes('blue alert')) return '#3B82F6'; // blue-500
+            
+            // 4. WDAN -> Orange
+            if (l.includes('wdan')) return '#F97316'; // orange-500
+
+            // 5. SO Initiated -> Dark Grey
+            if (l.includes('so initiated') || l.includes('system operator')) return '#374151'; // gray-700
+
+            // 6. MO Initiated -> Light Gray
+            if (l.includes('mo initiated') || l.includes('market operator')) return '#9CA3AF'; // gray-400
+
+            // 7. Luzon -> Red
+            if (l.includes('luzon')) return '#DC2626'; // red-600
+            
+            // 8. Visayas -> Green
+            if (l.includes('visayas')) return '#16A34A'; // green-600
+            
+            // 9. Mindanao -> Blue
+            if (l.includes('mindanao')) return '#2563EB'; // blue-600
+
+            // 10. nRM -> Dark Blue
+            if (l.includes('nrm')) return '#1E3A8A'; // blue-900
+
+            // 11. RRM -> Light Blue
+            if (l.includes('rrm')) return '#93C5FD'; // blue-300
+
+            return null; // No match found
+        }
+
+        function createInfographicCard(title, labels, rawData, chartType = 'bar') {
+            // Filter out undefined/null/empty values from the data set
+            const processedData = [];
+            
+            for(let i=0; i<labels.length; i++) {
+                const label = labels[i];
+                const rawVal = rawData[i];
+                const numVal = parseValue(rawVal);
+                
+                // Strict check
+                if (label !== undefined && label !== null && String(label).trim() !== '' && 
+                    !isNaN(numVal) && rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '') {
+                    processedData.push({ label: label, value: numVal });
+                }
+            }
+            
+            const cleanLabels = processedData.map(d => d.label);
+            const cleanData = processedData.map(d => d.value);
+
+            if(cleanData.length === 0) return; // Don't create card if empty
+
+            // Default Color (Random)
+            const hue = Math.floor(Math.random() * 360);
+            const defaultColor = `hsl(${hue}, 70%, 50%)`;
+
+            // --- Generate Colors for Each Bar ---
+            const backgroundColors = cleanLabels.map(label => {
+                const specificColor = getColorForLabel(label);
+                return specificColor ? specificColor : defaultColor;
+            });
+
+            // Use the first color (or default) for the card border
+            const borderColor = backgroundColors.length > 0 ? backgroundColors[0] : defaultColor;
+            
+            const card = document.createElement('div');
+            card.className = "metric-card flex flex-col bg-white rounded-xl p-4 shadow-sm border border-slate-100 h-full";
+            card.style.borderTop = `4px solid ${borderColor}`;
+            
+            // ZOOM CLICK HANDLER
+            card.onclick = () => openZoomModal(title, cleanLabels, cleanData, chartType, backgroundColors);
+            
+            // RESTORED HEADER
+            const headerHtml = `
+                <div class="flex items-center gap-2 mb-2 border-b border-slate-100 pb-2">
+                    <span class="w-1.5 h-5 rounded-full" style="background-color: ${borderColor}"></span>
+                    <h3 class="text-base font-bold text-slate-800 truncate" title="${title}">${title}</h3>
+                </div>
+            `;
+
+            // Generate Data Points List
+            let rowsHtml = '';
+            cleanLabels.forEach((label, index) => {
+                const val = cleanData[index].toLocaleString();
+                // Alternating background for readability
+                const bgClass = index % 2 === 0 ? 'bg-slate-50' : 'bg-white';
+                
+                rowsHtml += `
+                    <div class="flex justify-between items-center py-1 px-2 ${bgClass} border-b border-slate-100 last:border-0 text-xs hover:bg-blue-50 transition-colors">
+                        <span class="text-slate-600 truncate mr-2 flex-1" title="${label}">${label}</span>
+                        <span class="font-mono font-bold text-slate-800">${val}</span>
+                    </div>
+                `;
+            });
+
+            // Scrollable Container for Data Points
+            const listHtml = `
+                <div class="mb-6 flex-grow overflow-hidden flex flex-col mt-2">
+                    <div class="overflow-y-auto max-h-32 border rounded-lg border-slate-200 custom-scrollbar">
+                        ${rowsHtml}
+                    </div>
+                </div>
+            `;
+            
+            card.innerHTML = headerHtml + listHtml;
+
+            // Chart Container
+            const canvasContainer = document.createElement('div');
+            canvasContainer.className = "relative h-48 w-full mt-auto"; 
+            const canvas = document.createElement('canvas');
+            canvasContainer.appendChild(canvas);
+            card.appendChild(canvasContainer);
+
+            // CONFIG FOR CHART TYPE
+            let scalesConfig = {};
+            if (chartType === 'bar') {
+                 scalesConfig = {
+                    y: { 
+                        display: true,
+                        beginAtZero: true,
+                        grid: { color: '#f1f5f9' },
+                        ticks: { 
+                            font: { size: 10 },
+                            color: '#94a3b8'
+                        },
+                        border: { display: false }
+                    }, 
+                    x: { 
+                        display: true,
+                        grid: { display: false },
+                        ticks: { 
+                            font: { size: 10 },
+                            color: '#94a3b8',
+                            maxRotation: 45,
+                            minRotation: 0
+                        },
+                        border: { display: false }
+                    }  
+                };
+            } else {
+                // Pie/Doughnut: Hide scales
+                scalesConfig = {
+                    y: { display: false },
+                    x: { display: false }
+                }
+            }
+
+            // Generate Chart with X and Y Axes Enabled
+            new Chart(canvas, {
+                type: chartType,
+                data: {
+                    labels: cleanLabels,
+                    datasets: [{
+                        label: title,
+                        data: cleanData,
+                        backgroundColor: backgroundColors,
+                        borderRadius: chartType === 'bar' ? 4 : 0,
+                        barPercentage: 0.6,
+                        categoryPercentage: 0.8,
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { 
+                            display: chartType !== 'bar', // Show legend only for Pie/Doughnut
+                            position: 'bottom',
+                            labels: { boxWidth: 10, font: { size: 10 } }
+                        }, 
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                            titleFont: { family: 'Segoe UI' },
+                            bodyFont: { family: 'Segoe UI' },
+                            padding: 10,
+                            cornerRadius: 8
+                        }
+                    },
+                    scales: scalesConfig,
+                    layout: { padding: { left: 0, right: 0, top: 0, bottom: 0 } }
+                }
+            });
+
+            return card;
+        }
+
+        // --- ZOOM MODAL FUNCTIONS ---
+        let zoomChartInstance = null;
+
+        function openZoomModal(title, labels, data, type, colors) {
+            const modal = document.getElementById('zoom-modal');
+            const titleEl = document.getElementById('zoom-title');
+            const canvas = document.getElementById('zoom-canvas');
+
+            // Set Title
+            titleEl.textContent = title;
+            // Set Modal visible
+            modal.classList.remove('hidden');
+
+            // Destroy previous chart if exists
+            if (zoomChartInstance) {
+                zoomChartInstance.destroy();
+            }
+
+             // CONFIG FOR ZOOM CHART TYPE
+            let scalesConfig = {};
+            if (type === 'bar') {
+                 scalesConfig = {
+                    y: { 
+                        display: true,
+                        beginAtZero: true,
+                        grid: { color: '#e2e8f0' },
+                        ticks: { font: { size: 14 } }
+                    }, 
+                    x: { 
+                        display: true,
+                        grid: { display: false },
+                        ticks: { font: { size: 14 } }
+                    }  
+                };
+            } else {
+                scalesConfig = {
+                    y: { display: false },
+                    x: { display: false }
+                }
+            }
+
+            // Create New Chart
+            zoomChartInstance = new Chart(canvas, {
+                type: type,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: title,
+                        data: data,
+                        backgroundColor: colors,
+                        borderRadius: type === 'bar' ? 4 : 0,
+                        barPercentage: 0.6,
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { 
+                            display: true, // Always show legend in zoom view
+                            position: 'bottom',
+                            labels: { font: { size: 14 } }
+                        },
+                        tooltip: {
+                            titleFont: { size: 16 },
+                            bodyFont: { size: 14 },
+                            padding: 16
+                        }
+                    },
+                    scales: scalesConfig
+                }
+            });
+        }
+
+        function closeZoomModal() {
+            const modal = document.getElementById('zoom-modal');
+            modal.classList.add('hidden');
+        }
+
+        function showStatus(msg, color, context) {
+            const statusMsg = document.getElementById(`status-message-${context}`);
+            statusMsg.textContent = msg;
+            statusMsg.className = `max-w-xl mx-auto mb-8 p-4 rounded-md text-center shadow-sm text-sm font-medium transition-all`; 
+            if (color === 'red') statusMsg.classList.add('bg-red-50', 'text-red-700', 'border', 'border-red-100');
+            else if (color === 'blue') statusMsg.classList.add('bg-blue-50', 'text-blue-700', 'border', 'border-blue-100');
+            else if (color === 'yellow') statusMsg.classList.add('bg-yellow-50', 'text-yellow-700', 'border', 'border-yellow-100');
+            statusMsg.classList.remove('hidden');
+        }
+
+        // Initialize
+        initEventListeners();
+
+    </script>
+</body>
+</html>
